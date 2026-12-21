@@ -21,3 +21,11 @@ oenexa-infra/
         ├── prod/                # Production environment root module
         └── staging/             # Staging environment root module
 ```
+
+## Documentation
+- [Documentation Index](docs/README.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [API Specification](docs/API.md)
+- [Changelog](docs/CHANGELOG.md)
+- [Security](docs/SECURITY.md)
+- [Roadmap](docs/ROADMAP.md)
