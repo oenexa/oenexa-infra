@@ -102,7 +102,38 @@ explorer.oenexa.com {
 }
 
 rpc.oenexa.com, node.oenexa.com, chain.oenexa.com {
-    redir https://oenexa.com/rpc{uri} permanent
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    handle /actuator/* {
+        respond 403
+    }
+
+    handle /metrics* {
+        respond 403
+    }
+
+    handle_path /rpc* {
+        reverse_proxy oenexa-node:8545 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    handle {
+        reverse_proxy oenexa-node:8545 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
 }
 
 app.oenexa.com, exchange.oenexa.com, trade.oenexa.com, wallet.oenexa.com {
