@@ -87,3 +87,9 @@ jobs:
             kubectl kustomize deploy/base > /dev/null
             echo "Kustomize base manifests compiled successfully."
           fi
+
+      - name: Validate Production Caddyfile
+        run: |
+          docker run --rm -v "$PWD/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          echo "Production Caddyfile syntax validated cleanly."

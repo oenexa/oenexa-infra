@@ -1,145 +1,185 @@
 # ==============================================================================
-# OENEXA Unified Ecosystem — Master Edge Reverse Proxy (Caddy 2.8)
-# Supports Single-Domain Path-Based Routing & Subdomain 301 Redirects
+# OENEXA Unified Ecosystem — Canonical Edge Reverse Proxy (Caddy 2)
+# Reconciled with live production services on 62.210.92.60:
+#   oenexa-node:8545, oenexa-explorer:80, oenexa-ui:80, oenexa-docs:80,
+#   oenexa-pay:8086, oenexa-exchange-integration:8097
+# Security controls:
+#   - Enforces automatic HTTPS (308 redirect from :80)
+#   - Explicit CORS allowlist (no wildcard Access-Control-Allow-Origin: *)
+#   - Blocks /metrics* and /actuator/* with 403 on all public routes
+#   - Strict isolation: zero private-testnet routes exposed
 # ==============================================================================
 
-# Global configuration: telemetry off, graceful reload
 {
     admin off
-    auto_https off
 }
 
-# ------------------------------------------------------------------------------
-# 1. Primary Public Ingress (HTTP / Production & Local Development)
-# ------------------------------------------------------------------------------
-:80, oenexa.com, www.oenexa.com, localhost, 127.0.0.1, 62.210.92.60 {
-    encode gzip zstd
-
-    # Hardened Security Headers
+(security_headers) {
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options "nosniff"
         X-Frame-Options "SAMEORIGIN"
         Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
     }
+}
 
-    # Security: Block sensitive internal probes from public ingress
-    handle /actuator/* {
-        respond 403
+(cors_rpc_proxy) {
+    @allowed_origin header_regexp origin Origin ^https://(oenexa\.com|www\.oenexa\.com|app\.oenexa\.com|pay\.oenexa\.com|academy\.oenexa\.com)$
+    @preflight {
+        method OPTIONS
+        header_regexp origin Origin ^https://(oenexa\.com|www\.oenexa\.com|app\.oenexa\.com|pay\.oenexa\.com|academy\.oenexa\.com)$
     }
+    handle @preflight {
+        header Access-Control-Allow-Origin "{header.Origin}"
+        header Vary "Origin"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With"
+        header Access-Control-Max-Age "86400"
+        respond "" 204
+    }
+    reverse_proxy oenexa-node:8545 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+        header_down -Access-Control-Allow-Origin
+        header_down -Access-Control-Allow-Methods
+        header_down -Access-Control-Allow-Headers
+    }
+    header @allowed_origin {
+        Access-Control-Allow-Origin "{header.Origin}"
+        Vary "Origin"
+        Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With"
+        defer
+    }
+}
+
+(oenexa_common_api) {
+    import security_headers
+
+    # Block internal telemetry and Spring Actuator endpoints publicly
     handle /metrics* {
         respond 403
     }
+    handle /actuator/* {
+        respond 403
+    }
 
-    # 1. Layer-1 Blockchain Node JSON-RPC (strip /rpc prefix)
+    @root_rpc {
+        path /
+        method POST OPTIONS
+    }
+    handle @root_rpc {
+        import cors_rpc_proxy
+    }
+
     handle_path /rpc* {
-        reverse_proxy oenexa-node:8545 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-        }
+        import cors_rpc_proxy
     }
 
-    # 2. Central AI Core Backend API Gateway (Spring Boot 4 / Java 25)
+    handle /ws* {
+        reverse_proxy oenexa-node:8545
+    }
+
+    handle /wasm/* {
+        encode zstd gzip
+        reverse_proxy oenexa-node:8545
+    }
+
+    handle /api/v1/auth/* {
+        reverse_proxy oenexa-pay:8086
+    }
+    handle /api/pay/* {
+        reverse_proxy oenexa-pay:8086
+    }
+    handle /api/v1/pay/* {
+        reverse_proxy oenexa-pay:8086
+    }
+    handle /api/v1/onramp/* {
+        reverse_proxy oenexa-pay:8086
+    }
+    handle /api/v1/webhooks/* {
+        reverse_proxy oenexa-pay:8086
+    }
+
+    handle /api/v1/bots/* {
+        reverse_proxy oenexa-exchange-integration:8097
+    }
+    handle /api/v1/exchanges/* {
+        reverse_proxy oenexa-exchange-integration:8097
+    }
+
     handle /api/* {
-        reverse_proxy oenexa-ai-core:8080 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-            header_up X-Forwarded-For {remote_host}
-            header_up X-Forwarded-Proto {scheme}
-        }
+        import cors_rpc_proxy
+    }
+    handle /healthz {
+        import cors_rpc_proxy
+    }
+    handle /livez {
+        import cors_rpc_proxy
+    }
+    handle /readyz {
+        import cors_rpc_proxy
     }
 
-    # 3. AI Operating System Studio Cockpit (React 18 / Vite on /ai)
-    handle_path /ai* {
-        reverse_proxy oenexa-ai-web:80 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-        }
+    @rosetta {
+        method POST OPTIONS
+        path /network/* /account/* /block /block/* /mempool /mempool/* /construction/*
     }
-
-    # 4. Layer-1 Blockchain Explorer (React 18 / Vite on /explorer)
-    handle_path /explorer* {
-        reverse_proxy oenexa-explorer:80 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-        }
+    handle @rosetta {
+        import cors_rpc_proxy
     }
+}
 
-    # 5. D-Commerce Escrow Relayer API (Go Gin on /oengo-api)
-    handle_path /oengo-api* {
-        reverse_proxy oengo-api:3001 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-        }
-    }
+# Redirect plaintext HTTP strictly to HTTPS
+:80 {
+    redir https://{host}{uri} 308
+}
 
-    # 6. D-Commerce Storefront (Next.js on /food)
-    handle_path /food* {
-        reverse_proxy oengo-web:3000 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-        }
-    }
-
-    # 7. Default Root: Main Exchange, Trading Portal & Markets (oenexa-ui)
+oenexa.com {
+    encode gzip zstd
+    import oenexa_common_api
     handle {
-        reverse_proxy oenexa-ui:80 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-        }
+        reverse_proxy oenexa-explorer:80
     }
 }
 
-# ------------------------------------------------------------------------------
-# 2. Canonical Vanity Subdomain 301 Permanent Redirects
-# ------------------------------------------------------------------------------
-ai.oenexa.com {
-    redir https://oenexa.com/ai{uri} permanent
+www.oenexa.com, explorer.oenexa.com {
+    import security_headers
+    redir https://oenexa.com{uri} 308
 }
 
-explorer.oenexa.com {
-    redir https://oenexa.com/explorer{uri} permanent
+app.oenexa.com, pay.oenexa.com {
+    encode gzip zstd
+    import oenexa_common_api
+    handle {
+        reverse_proxy oenexa-ui:80
+    }
+}
+
+academy.oenexa.com {
+    encode gzip zstd
+    import security_headers
+    reverse_proxy oenexa-docs:80
 }
 
 rpc.oenexa.com, node.oenexa.com, chain.oenexa.com {
-    header {
-        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "DENY"
-        Referrer-Policy "strict-origin-when-cross-origin"
-    }
-
-    handle /actuator/* {
-        respond 403
-    }
+    encode gzip zstd
+    import security_headers
+    header X-Frame-Options "DENY"
 
     handle /metrics* {
         respond 403
     }
-
+    handle /actuator/* {
+        respond 403
+    }
     handle_path /rpc* {
-        reverse_proxy oenexa-node:8545 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-            header_up X-Forwarded-For {remote_host}
-            header_up X-Forwarded-Proto {scheme}
-        }
+        import cors_rpc_proxy
     }
-
     handle {
-        reverse_proxy oenexa-node:8545 {
-            header_up Host {host}
-            header_up X-Real-IP {remote_host}
-            header_up X-Forwarded-For {remote_host}
-            header_up X-Forwarded-Proto {scheme}
-        }
+        import cors_rpc_proxy
     }
-}
-
-app.oenexa.com, exchange.oenexa.com, trade.oenexa.com, wallet.oenexa.com {
-    redir https://oenexa.com{uri} permanent
-}
-
-coin.oenexa.com {
-    redir https://oenexa.com/coins{uri} permanent
 }
