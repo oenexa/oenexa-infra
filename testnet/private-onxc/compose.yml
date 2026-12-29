@@ -1,0 +1,138 @@
+name: oenexa-private-onxc
+x-validator: &validator
+  build:
+    context: .
+    args:
+      ONXC_NODE_IMAGE: ${ONXC_NODE_IMAGE:?Approved node digest required}
+      TESTNET_RUNTIME_IMAGE: ${TESTNET_RUNTIME_IMAGE:?Approved Node 24 digest required}
+  image: oenexa-private-onxc-validator:local
+  pull_policy: never
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  stop_grace_period: 60s
+x-gateway: &gateway
+  image: ${TESTNET_RUNTIME_IMAGE:?Approved Node 24 digest required}
+  entrypoint: ["node", "/app/gateway.mjs"]
+  user: "65532:65532"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  restart: unless-stopped
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+services:
+  validator-0:
+    <<: *validator
+    volumes:
+      - ${STATE_DIR:?Private state directory required}/validator-0/config:/config:ro
+      - ${STATE_DIR}/validator-0/keys:/keys:ro
+      - ${STATE_DIR}/validator-0/data:/data
+    networks:
+      p2p: {}
+      rpc:
+        aliases: [rpc-a]
+  validator-1:
+    <<: *validator
+    volumes:
+      - ${STATE_DIR:?Private state directory required}/validator-1/config:/config:ro
+      - ${STATE_DIR}/validator-1/keys:/keys:ro
+      - ${STATE_DIR}/validator-1/data:/data
+    networks:
+      p2p: {}
+      rpc:
+        aliases: [rpc-b]
+  validator-2:
+    <<: *validator
+    volumes:
+      - ${STATE_DIR:?Private state directory required}/validator-2/config:/config:ro
+      - ${STATE_DIR}/validator-2/keys:/keys:ro
+      - ${STATE_DIR}/validator-2/data:/data
+    networks:
+      p2p: {}
+  validator-3:
+    <<: *validator
+    volumes:
+      - ${STATE_DIR:?Private state directory required}/validator-3/config:/config:ro
+      - ${STATE_DIR}/validator-3/keys:/keys:ro
+      - ${STATE_DIR}/validator-3/data:/data
+    networks:
+      p2p: {}
+  rpc-a:
+    <<: *gateway
+    network_mode: "service:validator-0"
+    depends_on: [validator-0]
+    volumes:
+      - ./gateway.mjs:/app/gateway.mjs:ro
+      - ${STATE_DIR}/rpc-a/server:/gateway-credentials:ro
+  rpc-b:
+    <<: *gateway
+    network_mode: "service:validator-1"
+    depends_on: [validator-1]
+    volumes:
+      - ./gateway.mjs:/app/gateway.mjs:ro
+      - ${STATE_DIR}/rpc-b/server:/gateway-credentials:ro
+  postgres:
+    image: ${POSTGRES_IMAGE:?Approved PostgreSQL 17 digest required}
+    restart: "no"
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /pg-credentials/admin.password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=peer"
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.3
+      - -c
+      - ssl_cert_file=/pg-credentials/server.crt
+      - -c
+      - ssl_key_file=/pg-credentials/server.key
+      - -c
+      - hba_file=/etc/onxc/pg_hba.conf
+      - -c
+      - password_encryption=scram-sha-256
+      - -c
+      - log_statement=none
+    volumes:
+      - ${STATE_DIR}/postgres/data:/var/lib/postgresql/data
+      - ${STATE_DIR}/postgres/credentials:/pg-credentials:ro
+      - ${STATE_DIR}/wallet-migrations:/wallet-migrations:ro
+      - ./pg_hba.conf:/etc/onxc/pg_hba.conf:ro
+      - ./010-wallet-init.sh:/docker-entrypoint-initdb.d/010-wallet-init.sh:ro
+    networks: [db]
+    security_opt: [no-new-privileges:true]
+  probe:
+    profiles: [acceptance]
+    image: ${TESTNET_RUNTIME_IMAGE:?Approved Node 24 digest required}
+    entrypoint: ["node", "/app/probe.mjs"]
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./probe.mjs:/app/probe.mjs:ro
+      - ${STATE_DIR}/rpc-a/client:/rpc-a:ro
+      - ${STATE_DIR}/rpc-b/client:/rpc-b:ro
+      - ${STATE_DIR}/approved-network.json:/approved-network.json:ro
+    networks: [rpc]
+  db-probe:
+    profiles: [acceptance]
+    image: ${POSTGRES_IMAGE:?Approved PostgreSQL 17 digest required}
+    entrypoint: ["/bin/sh", "/db-probe.sh"]
+    user: "999:999"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./db-probe.sh:/db-probe.sh:ro
+      - ${STATE_DIR}/postgres/client:/pg-client:ro
+    networks: [db]
+networks:
+  p2p: {internal: true}
+  rpc: {internal: true}
+  db: {internal: true}

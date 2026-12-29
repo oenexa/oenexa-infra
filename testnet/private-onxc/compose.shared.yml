@@ -1,0 +1,43 @@
+# Option B only: layer over compose.yml. Never use the base alone on production.
+x-shared-controls: &shared-controls
+  pull_policy: never
+  restart: "no"
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+x-shared-validator: &shared-validator
+  <<: *shared-controls
+  image: ${TESTNET_VALIDATOR_IMAGE:?Approved off-host-built validator digest required}
+  cpus: 0.75
+  mem_limit: 1024m
+  memswap_limit: 1024m
+  pids_limit: 128
+x-shared-gateway: &shared-gateway
+  <<: *shared-controls
+  cpus: 0.25
+  mem_limit: 256m
+  memswap_limit: 256m
+  pids_limit: 64
+services:
+  validator-0: *shared-validator
+  validator-1: *shared-validator
+  validator-2: *shared-validator
+  validator-3: *shared-validator
+  rpc-a: *shared-gateway
+  rpc-b: *shared-gateway
+  postgres:
+    <<: *shared-controls
+    cpus: 1.0
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    pids_limit: 128
+    read_only: true
+    tmpfs:
+      - "/tmp:size=64m,mode=1777"
+      - "/var/run/postgresql:size=16m,mode=1777"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+  probe: *shared-gateway
+  db-probe: *shared-gateway

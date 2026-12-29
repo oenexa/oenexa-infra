@@ -1,0 +1,42 @@
+name: Private ONXC testnet configuration
+on:
+  pull_request:
+    paths:
+      - 'testnet/private-onxc/**'
+      - '.github/workflows/private-onxc-testnet.yml'
+permissions:
+  contents: read
+jobs:
+  verify-private-testnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: testnet/private-onxc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate isolation and configuration generation
+        run: |
+          python -m pip install PyYAML==6.0.3
+          python -m unittest -v test_prepare.py test_shared_host.py
+      - name: Exercise hybrid TLS and read-only security controls
+        run: |
+          node --test gateway.test.mjs
+          node --check probe.mjs
+          for script in node-entrypoint.sh 010-wallet-init.sh db-probe.sh host-audit.sh; do sh -n "$script"; done
+      - name: Render Compose configuration (no deployment)
+        env:
+          STATE_DIR: /tmp/onxc-config-only
+          ONXC_NODE_IMAGE: example.invalid/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          TESTNET_RUNTIME_IMAGE: example.invalid/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+          POSTGRES_IMAGE: example.invalid/postgres@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+          TESTNET_VALIDATOR_IMAGE: example.invalid/testnet-validator@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+        run: |
+          docker compose --profile acceptance config --quiet
+          docker compose -f compose.yml -f compose.shared.yml --profile acceptance config --quiet
