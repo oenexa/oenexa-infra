@@ -1,12 +1,15 @@
-# OENEXA — private ONXC testnet (Option A)
+# OENEXA — private ONXC testnet
 
-**Status: implementation for review; not deployed.** This is a dedicated,
+**Status: implementation for review; no live private testnet verified.**
+**Current decision: Option B (shared existing VPS, temporary)** — follow the [shared-host runbook](SHARED_HOST.md) first. Do not execute the dedicated-host deployment instructions on the production VPS. Option A below remains the future separate-host migration path. See the [33-repository reuse inventory](REPOSITORY_INVENTORY.md).
+
+For Option A, this is a dedicated,
 single-host integration network for chain ID 2, disposable test assets only.
 It is intentionally separate from production/staging Terraform and the shared
 edge gateway. No public RPC, public P2P, public database, mainnet, bridge,
 customer funds, or financial HTTP routes are authorized.
 
-## Architecture and host selection
+## Architecture and host selection — future dedicated host (Option A)
 
 Use a **new, dedicated Linux VPS** in an approved EU region, with a starting
 sizing estimate of 8 vCPU, 16 GiB RAM and 150 GiB encrypted SSD, Docker Engine
